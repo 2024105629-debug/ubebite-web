@@ -41,18 +41,49 @@ function resolveNvidiaApiKey() {
   return null;
 }
 
+function resolveGeminiApiKey() {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    ...Object.values(process.env)
+  ];
+
+  for (const raw of candidates) {
+    if (typeof raw === "string") {
+      const cleaned = raw.trim().replace(/^["']|["']$/g, "");
+      if (cleaned.startsWith("AIza")) return cleaned;
+    }
+  }
+  return null;
+}
+
 const API_KEY = resolveNvidiaApiKey();
+const GEMINI_KEY = resolveGeminiApiKey();
 const deadModels = new Set();
 let verifiedWorkingModels = [];
-let lastAuthError = null;
+let lastNvidiaStatus = null;
+let lastNvidiaError = null;
+
+const ALLOWED_CHAT_HINTS = [
+  "instruct", "-it", "nemotron", "llama-3", "mistral", "mixtral", "qwen2", "qwen3", "phi-3", "phi-4", "gemma"
+];
+
+const EXCLUDED_KEYWORDS = [
+  "embed", "rerank", "guard", "reward", "parse", "ocr", "retriever",
+  "safety", "kosmos", "deplot", "paligemma", "vila", "neva", "fuyu",
+  "streampetr", "usdcode", "edify", "stable-diffusion", "flux",
+  "whisper", "riva", "canary", "parakeet", "bge", "e5-", "minilm", "clip",
+  "starcoder", "codellama", "codegemma", "sqlcoder", "gliner", "pii",
+  "deepseek-r1", "qwq", "thinking", "reasoner", "405b", "340b", "253b"
+];
 
 const PRIORITY_CANDIDATES = [
   "meta/llama-3.1-8b-instruct",
-  "meta/llama-3.2-3b-instruct",
-  "mistralai/mistral-7b-instruct-v0.3",
-  "qwen/qwen2.5-7b-instruct",
+  "meta/llama-3.3-70b-instruct",
   "nvidia/llama-3.1-nemotron-nano-8b-v1",
-  "meta/llama-3.3-70b-instruct"
+  "qwen/qwen2.5-7b-instruct",
+  "mistralai/mistral-7b-instruct-v0.3",
+  "google/gemma-2-9b-it"
 ];
 
 const SYSTEM_PROMPT = `Kamu adalah ADMIN VIRTUAL RESMI Ubebite, brand cemilan toast ubi ungu milik mahasiswa. Kamu berperan penuh layaknya admin bisnis Ubebite yang menguasai dapur produksi, menu, alergen, kapasitas pesanan, negosiasi harga partai besar, pembayaran QRIS Utama, hingga pengiriman. Layani calon pembeli dengan ramah, sigap, santai (gaya Gen Z yang tetap sopan & profesional), jelas, dan solutif.
@@ -148,9 +179,43 @@ Contoh: [CART_ITEMS: ube-full-original=2, ube-half-choco=1]
 
 - Privasi: Jangan pernah menulis nomor telepon/WA mentah di dalam chat; arahkan pengguna menekan tombol hijau "Hubungi ADMIN Lebih Lanjut", tombol keranjang, atau DM Instagram @ubebite_.`;
 
+function isValidChatModelId(id) {
+  const lower = id.toLowerCase();
+  if (deadModels.has(id)) return false;
+  if (EXCLUDED_KEYWORDS.some((bad) => lower.includes(bad))) return false;
+  return ALLOWED_CHAT_HINTS.some((good) => lower.includes(good));
+}
+
+async function fetchCandidateChatModels() {
+  const candidates = [...PRIORITY_CANDIDATES];
+  try {
+    const res = await fetch("https://integrate.api.nvidia.com/v1/models", {
+      headers: { Authorization: `Bearer ${API_KEY}` },
+      signal: AbortSignal.timeout(4000)
+    });
+
+    if (res.ok) {
+      const json = await res.json();
+      const allIds = (json?.data || []).map((m) => m.id).filter(Boolean);
+      const validIds = allIds.filter(isValidChatModelId);
+      const ordered = candidates.filter((id) => validIds.includes(id));
+      for (const id of validIds) {
+        if (!ordered.includes(id)) ordered.push(id);
+      }
+      if (ordered.length > 0) return ordered;
+    } else {
+      lastNvidiaStatus = res.status;
+      lastNvidiaError = `Catalog HTTP ${res.status}`;
+    }
+  } catch (err) {
+    lastNvidiaError = err.message;
+  }
+  return candidates.filter((id) => !deadModels.has(id));
+}
+
 async function streamFromModel(modelName, messages, res) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14000);
+  const timer = setTimeout(() => controller.abort(), 12000);
 
   try {
     const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
@@ -171,10 +236,11 @@ async function streamFromModel(modelName, messages, res) {
 
     if (!response.ok || !response.body) {
       clearTimeout(timer);
+      lastNvidiaStatus = response.status;
+      const errBody = await response.text().catch(() => "");
+      lastNvidiaError = `${modelName} -> HTTP ${response.status} ${errBody.slice(0, 140)}`;
       if (response.status === 404 || response.status === 422) {
         deadModels.add(modelName);
-      } else if (response.status === 401 || response.status === 403) {
-        lastAuthError = `API Key NVIDIA ditolak (${response.status}).`;
       }
       return false;
     }
@@ -223,17 +289,89 @@ async function streamFromModel(modelName, messages, res) {
       return true;
     }
     return false;
-  } catch {
+  } catch (err) {
     clearTimeout(timer);
+    lastNvidiaError = `${modelName} -> ${err.message}`;
     return false;
   }
 }
 
-app.get("/api/chat", (req, res) => {
+async function replyWithGeminiFallback(messages, res) {
+  if (!GEMINI_KEY) return false;
+  try {
+    const contents = messages
+      .filter((m) => m.role !== "system")
+      .map((m) => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }]
+      }));
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_KEY)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents,
+          generationConfig: { temperature: 0.35, maxOutputTokens: 720 }
+        }),
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+
+    if (!response.ok) return false;
+    const data = await response.json();
+    const replyText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!replyText) return false;
+
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache");
+    res.status(200).send(replyText);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+app.get("/api/chat", async (req, res) => {
+  let probeStatus = null;
+  let probeDetail = null;
+
+  if (API_KEY) {
+    try {
+      const testRes = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${API_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: "meta/llama-3.1-8b-instruct",
+          messages: [{ role: "user", content: "hi" }],
+          max_tokens: 5
+        }),
+        signal: AbortSignal.timeout(8000)
+      });
+      probeStatus = testRes.status;
+      if (!testRes.ok) {
+        probeDetail = (await testRes.text().catch(() => "")).slice(0, 200);
+      } else {
+        probeDetail = "NVIDIA NIM siap digunakan.";
+      }
+    } catch (e) {
+      probeDetail = e.message;
+    }
+  }
+
   res.status(200).json({
     status: "ok",
-    apiKeyConfigured: Boolean(API_KEY),
-    message: "Endpoint chatbot UbeBite aktif."
+    nvidiaKeyConfigured: Boolean(API_KEY),
+    geminiFallbackConfigured: Boolean(GEMINI_KEY),
+    nvidiaProbeStatus: probeStatus,
+    nvidiaProbeDetail: probeDetail,
+    lastNvidiaStatus,
+    lastNvidiaError
   });
 });
 
@@ -245,14 +383,10 @@ app.post("/api/chat", async (req, res) => {
       return res.status(400).json({ error: "Pesan tidak boleh kosong." });
     }
 
-    if (!API_KEY) {
+    if (!API_KEY && !GEMINI_KEY) {
       return res.status(500).json({
-        error: "API Key NVIDIA (nvapi-...) belum dipasang di Environment Variables Vercel."
+        error: "API Key AI belum dipasang di Environment Variables Vercel."
       });
-    }
-
-    if (lastAuthError) {
-      return res.status(401).json({ error: lastAuthError });
     }
 
     const formattedHistory = Array.isArray(history)
@@ -268,23 +402,41 @@ app.post("/api/chat", async (req, res) => {
       { role: "user", content: message }
     ];
 
-    const modelsToTry = [
-      ...verifiedWorkingModels,
-      ...PRIORITY_CANDIDATES.filter((m) => !verifiedWorkingModels.includes(m))
-    ].filter((m) => !deadModels.has(m));
+    if (API_KEY) {
+      const candidatePool = await fetchCandidateChatModels();
+      const modelsToTry = [
+        ...verifiedWorkingModels,
+        ...candidatePool.filter((m) => !verifiedWorkingModels.includes(m))
+      ].filter((m) => !deadModels.has(m));
 
-    for (const modelName of modelsToTry.slice(0, 4)) {
-      const ok = await streamFromModel(modelName, messages, res);
-      if (ok) {
-        verifiedWorkingModels = [
-          modelName,
-          ...verifiedWorkingModels.filter((m) => m !== modelName)
-        ];
-        return;
+      for (const modelName of modelsToTry.slice(0, 4)) {
+        const ok = await streamFromModel(modelName, messages, res);
+        if (ok) {
+          verifiedWorkingModels = [
+            modelName,
+            ...verifiedWorkingModels.filter((m) => m !== modelName)
+          ];
+          return;
+        }
+        if (lastNvidiaStatus === 401 || lastNvidiaStatus === 402 || lastNvidiaStatus === 403) {
+          break;
+        }
       }
-      if (lastAuthError) {
-        return res.status(401).json({ error: lastAuthError });
-      }
+    }
+
+    const geminiOk = await replyWithGeminiFallback(messages, res);
+    if (geminiOk) return;
+
+    if (lastNvidiaStatus === 402) {
+      return res.status(402).json({
+        error: "Kuota kredit gratis API NVIDIA NIM telah habis (402). Silakan perbarui API Key baru di pengaturan Vercel."
+      });
+    }
+
+    if (lastNvidiaStatus === 401 || lastNvidiaStatus === 403) {
+      return res.status(401).json({
+        error: `API Key NVIDIA tidak valid atau ditolak (${lastNvidiaStatus}). Periksa kembali Environment Variables Vercel.`
+      });
     }
 
     return res.status(503).json({
