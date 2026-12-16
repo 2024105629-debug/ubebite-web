@@ -46,28 +46,13 @@ const deadModels = new Set();
 let verifiedWorkingModels = [];
 let lastAuthError = null;
 
-const ALLOWED_CHAT_HINTS = [
-  "instruct", "-it", "nemotron", "llama-3", "mistral", "mixtral", "qwen2", "qwen3", "phi-3", "phi-4"
-];
-
-const EXCLUDED_KEYWORDS = [
-  "embed", "rerank", "guard", "reward", "parse", "ocr", "retriever",
-  "safety", "kosmos", "deplot", "paligemma", "vila", "neva", "fuyu",
-  "streampetr", "usdcode", "edify", "stable-diffusion", "flux",
-  "whisper", "riva", "canary", "parakeet", "bge", "e5-", "minilm", "clip",
-  "starcoder", "codellama", "codegemma", "sqlcoder", "gliner", "pii",
-  "deepseek-r1", "qwq", "thinking", "reasoner", "405b", "340b", "253b"
-];
-
 const PRIORITY_CANDIDATES = [
   "meta/llama-3.1-8b-instruct",
   "meta/llama-3.2-3b-instruct",
-  "nvidia/llama-3.1-nemotron-nano-8b-v1",
   "mistralai/mistral-7b-instruct-v0.3",
   "qwen/qwen2.5-7b-instruct",
-  "meta/llama-3.3-70b-instruct",
-  "nvidia/nemotron-mini-4b-instruct",
-  "microsoft/phi-3.5-mini-instruct"
+  "nvidia/llama-3.1-nemotron-nano-8b-v1",
+  "meta/llama-3.3-70b-instruct"
 ];
 
 const SYSTEM_PROMPT = `Kamu adalah ADMIN VIRTUAL RESMI Ubebite, brand cemilan toast ubi ungu milik mahasiswa. Kamu berperan penuh layaknya admin bisnis Ubebite yang menguasai dapur produksi, menu, alergen, kapasitas pesanan, negosiasi harga partai besar, pembayaran QRIS Utama, hingga pengiriman. Layani calon pembeli dengan ramah, sigap, santai (gaya Gen Z yang tetap sopan & profesional), jelas, dan solutif.
@@ -141,7 +126,7 @@ Maaf, aku hanya bisa menjawab pertanyaan seputar Ubebite 🍠
   1. **QRIS Utama UbeBite** (metode pembayaran utama & tercepat — dapat di-scan menggunakan seluruh e-wallet seperti GoPay, OVO, DANA, ShopeePay, maupun Mobile Banking bank mana saja).
   2. **Tunai / Cash saat COD** (khusus serah terima langsung di area **Universitas Kalbis** atau saat *booth exhibition*).
 - Ketentuan Pembayaran:
-  - Setelah melakukan scan **QRIS Utama UbeBite** sesuai nominal pesanan, pembeli cukup mengirim **screenshot bukti pembayaran** ke WhatsApp Bisnis UbeBite agar langsung diverifikasi oleh tim **Finance (Aulia)**.
+  - Setelah melakukan scan **QRIS Utama UbeBite** sesuai nominal pesanan, pembeli cukup mengirim **screenshot bukti pembayaran** ke WhatsApp Bisnis Ubebite agar langsung diverifikasi oleh tim **Finance (Aulia)**.
   - Untuk pesanan partai besar / acara (**50–150 pcs**), wajib menggunakan **DP / tanda jadi via QRIS Utama** agar kuota bahan baku dan jadwal produksi terkunci.
   - **Wajib Teknis QRIS:** Setiap kali pembeli bertanya tentang cara bayar, metode pembayaran, QRIS, transfer, atau ketika ringkasan pesanan sudah lengkap, sertakan tag \`[SHOW_QRIS]\` di bagian akhir jawaban agar kode **QRIS Utama UbeBite** langsung muncul di layar chat pembeli.
 
@@ -163,45 +148,9 @@ Contoh: [CART_ITEMS: ube-full-original=2, ube-half-choco=1]
 
 - Privasi: Jangan pernah menulis nomor telepon/WA mentah di dalam chat; arahkan pengguna menekan tombol hijau "Hubungi ADMIN Lebih Lanjut", tombol keranjang, atau DM Instagram @ubebite_.`;
 
-function isValidChatModelId(id) {
-  const lower = id.toLowerCase();
-  if (deadModels.has(id)) return false;
-  if (EXCLUDED_KEYWORDS.some((bad) => lower.includes(bad))) return false;
-  return ALLOWED_CHAT_HINTS.some((good) => lower.includes(good));
-}
-
-async function fetchCandidateChatModels() {
-  const candidates = [...PRIORITY_CANDIDATES];
-
-  try {
-    const res = await fetch("https://integrate.api.nvidia.com/v1/models", {
-      headers: { Authorization: `Bearer ${API_KEY}` },
-      signal: AbortSignal.timeout(4000)
-    });
-
-    if (res.ok) {
-      const json = await res.json();
-      const allIds = (json?.data || []).map((m) => m.id).filter(Boolean);
-      const validIds = allIds.filter(isValidChatModelId);
-
-      const ordered = candidates.filter((id) => validIds.includes(id));
-      for (const id of validIds) {
-        if (!ordered.includes(id)) ordered.push(id);
-      }
-      if (ordered.length > 0) return ordered;
-    } else if (res.status === 401 || res.status === 403) {
-      lastAuthError = `API Key NVIDIA ditolak (${res.status}). Periksa kembali NVIDIA_API_KEY di pengaturan Vercel.`;
-    }
-  } catch {
-    // Gunakan daftar kandidat bawaan jika katalog lambat
-  }
-
-  return candidates.filter((id) => !deadModels.has(id));
-}
-
 async function streamFromModel(modelName, messages, res) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7500);
+  const timer = setTimeout(() => controller.abort(), 14000);
 
   try {
     const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
@@ -280,9 +229,17 @@ async function streamFromModel(modelName, messages, res) {
   }
 }
 
+app.get("/api/chat", (req, res) => {
+  res.status(200).json({
+    status: "ok",
+    apiKeyConfigured: Boolean(API_KEY),
+    message: "Endpoint chatbot UbeBite aktif."
+  });
+});
+
 app.post("/api/chat", async (req, res) => {
   try {
-    const { message, history = [] } = req.body;
+    const { message, history = [] } = req.body || {};
 
     if (!message || typeof message !== "string") {
       return res.status(400).json({ error: "Pesan tidak boleh kosong." });
@@ -311,13 +268,12 @@ app.post("/api/chat", async (req, res) => {
       { role: "user", content: message }
     ];
 
-    const fallbackPool = await fetchCandidateChatModels();
     const modelsToTry = [
       ...verifiedWorkingModels,
-      ...fallbackPool.filter((m) => !verifiedWorkingModels.includes(m))
+      ...PRIORITY_CANDIDATES.filter((m) => !verifiedWorkingModels.includes(m))
     ].filter((m) => !deadModels.has(m));
 
-    for (const modelName of modelsToTry.slice(0, 6)) {
+    for (const modelName of modelsToTry.slice(0, 4)) {
       const ok = await streamFromModel(modelName, messages, res);
       if (ok) {
         verifiedWorkingModels = [
