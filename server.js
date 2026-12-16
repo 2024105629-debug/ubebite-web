@@ -218,7 +218,7 @@ async function fetchCandidateChatModels() {
 
 async function streamFromModel(modelName, messages, res) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), 14000);
 
   try {
     const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
@@ -232,13 +232,14 @@ async function streamFromModel(modelName, messages, res) {
         messages,
         temperature: 0.35,
         max_tokens: 720,
-        stream: true
+        stream: false
       }),
       signal: controller.signal
     });
 
-    if (!response.ok || !response.body) {
-      clearTimeout(timer);
+    clearTimeout(timer);
+
+    if (!response.ok) {
       lastNvidiaStatus = response.status;
       const errBody = await response.text().catch(() => "");
       lastNvidiaError = `${modelName} -> HTTP ${response.status} ${errBody.slice(0, 140)}`;
@@ -248,50 +249,14 @@ async function streamFromModel(modelName, messages, res) {
       return false;
     }
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let sseBuffer = "";
-    let startedResponse = false;
+    const data = await response.json();
+    const replyText = data?.choices?.[0]?.message?.content?.trim();
+    if (!replyText) return false;
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      sseBuffer += decoder.decode(value, { stream: true });
-      const lines = sseBuffer.split("\n");
-      sseBuffer = lines.pop() || "";
-
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (payload === "[DONE]") break;
-
-        try {
-          const parsed = JSON.parse(payload);
-          const delta = parsed?.choices?.[0]?.delta?.content;
-          if (delta) {
-            if (!startedResponse) {
-              startedResponse = true;
-              clearTimeout(timer);
-              res.setHeader("Content-Type", "text/plain; charset=utf-8");
-              res.setHeader("Cache-Control", "no-cache");
-              res.flushHeaders?.();
-            }
-            res.write(delta);
-          }
-        } catch {
-          // Abaikan potongan JSON belum utuh
-        }
-      }
-    }
-
-    clearTimeout(timer);
-    if (startedResponse) {
-      res.end();
-      return true;
-    }
-    return false;
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.status(200).send(replyText);
+    return true;
   } catch (err) {
     clearTimeout(timer);
     lastNvidiaError = `${modelName} -> ${err.message}`;
