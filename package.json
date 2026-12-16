@@ -1,17 +1,17 @@
 {
-  "name": "ubebite-web",
-  "version": "1.0.0",
-  "description": "Website Resmi UbeBite dengan Konsultan Produk UbeBite AI & WhatsApp Business",
-  "type": "module",
-  "main": "server.js",
-  "scripts": {
-    "start": "node server.js"
+  "functions": {
+    "api/chat.js": {
+      "maxDuration": 30
+    }
   },
-  "dependencies": {
-    "@google/genai": "^1.0.0",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "openai": "^7.63.0"
-  }
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/public/$1"
+    }
+  ]
 }
