@@ -4,8 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>UbeBite — Melt Into Every Bite | Purple. Cheesy. Toasted.</title>
-  <link rel="icon" type="image/png" href="/images/logo-ubebite.png" />
-  <link rel="apple-touch-icon" href="/images/logo-ubebite.png" />
+  <link id="dynamic-favicon" rel="icon" href="/images/logo-ubebite.png?v=3" />
+  <link id="dynamic-shortcut-icon" rel="shortcut icon" href="/images/logo-ubebite.png?v=3" />
+  <link id="dynamic-apple-icon" rel="apple-touch-icon" href="/images/logo-ubebite.png?v=3" />
   <meta name="description" content="UbeBite — Toasted whole wheat sandwich dengan filling 100% ubi ungu kukus segar dan keju mozzarella lumer. Transparansi bahan, informasi alergi, admin virtual AI, QRIS Utama, dan pemesanan langsung via WhatsApp Business." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -109,6 +110,17 @@
       instagramHandle: "@ubebite_",
       apiEndpoint: "/api/chat",
       maxAutoCartQty: 150,
+      logoPaths: [
+        "images/logo-ubebite.png",
+        "images/logo-ubebite.jpeg",
+        "images/logo-ubebite.jpg",
+        "images/logo.png",
+        "images/logo.jpeg",
+        "images/logo.jpg",
+        "logo-ubebite.png",
+        "logo-ubebite.jpeg",
+        "logo-ubebite.jpg"
+      ],
       qrisPaths: [
         "images/qris-ubebite.jpeg",
         "images/qris-ubebite.jpg",
@@ -202,8 +214,9 @@
     <div class="max-w-6xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
       <a href="#" class="flex items-center gap-2.5 sm:gap-3 group min-w-0">
         <div class="w-9 h-9 sm:w-11 sm:h-11 rounded-full overflow-hidden ring-2 ring-ube-brown/15 shadow-sm bg-ube-cream flex-shrink-0 transition group-hover:scale-105">
-          <img src="logo-ubebite.png" alt="Logo UbeBite" class="w-full h-full object-cover"
-               onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+          <img src="images/logo-ubebite.png?v=3" data-logo-idx="1" alt="Logo UbeBite" class="w-full h-full object-cover"
+               onload="syncFaviconFromLoadedLogo(this)"
+               onerror="handleLogoImgError(this)">
           <svg style="display:none" viewBox="0 0 200 200" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
             <circle cx="100" cy="100" r="98" fill="#EDE0D4" stroke="#4A2208" stroke-width="2"/>
             <path d="M55,22 C75,8 115,18 118,45 C121,72 95,95 68,90 C41,85 25,65 32,42 C38,25 45,28 55,22 Z" fill="#F3CB82"/>
@@ -329,8 +342,8 @@
             </div>
 
             <div class="w-32 h-32 sm:w-44 sm:h-44 mx-auto rounded-full overflow-hidden ring-4 ring-ube-cream shadow-md bg-ube-cream">
-              <img src="logo-ubebite.png" alt="Logo Resmi UbeBite" class="w-full h-full object-cover"
-                   onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+              <img src="images/logo-ubebite.png?v=3" data-logo-idx="1" alt="Logo Resmi UbeBite" class="w-full h-full object-cover"
+                   onerror="handleLogoImgError(this)">
               <svg style="display:none" viewBox="0 0 240 240" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
                 <circle cx="120" cy="120" r="118" fill="#EDE0D4"/>
                 <path d="M66,26 C90,10 138,22 142,54 C146,86 114,114 82,108 C50,102 30,78 38,50 C45,30 54,34 66,26 Z" fill="#F3CB82"/>
@@ -752,6 +765,27 @@
       renderQuickAddInCart();
       updateCartUI();
     });
+
+    function syncFaviconFromLoadedLogo(imgEl) {
+      const resolvedSrc = imgEl.currentSrc || imgEl.src;
+      if (!resolvedSrc) return;
+      ["dynamic-favicon", "dynamic-shortcut-icon", "dynamic-apple-icon"].forEach(id => {
+        const linkEl = document.getElementById(id);
+        if (linkEl) linkEl.href = resolvedSrc;
+      });
+    }
+
+    function handleLogoImgError(imgEl) {
+      const paths = UBEBITE_CONFIG.logoPaths;
+      const idx = parseInt(imgEl.dataset.logoIdx || "1", 10);
+      if (idx < paths.length) {
+        imgEl.dataset.logoIdx = String(idx + 1);
+        imgEl.src = encodeURI(paths[idx]) + "?v=3";
+      } else {
+        imgEl.style.display = "none";
+        if (imgEl.nextElementSibling) imgEl.nextElementSibling.style.display = "block";
+      }
+    }
 
     function handleQrisImgError(imgEl) {
       const paths = UBEBITE_CONFIG.qrisPaths;
