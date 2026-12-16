@@ -32,12 +32,57 @@ function resolveGeminiApiKey() {
 }
 
 const PRIORITY_MODELS = [
-  "meta/llama-3.1-8b-instruct",
   "meta/llama-3.3-70b-instruct",
+  "nvidia/llama-3.3-nemotron-super-49b-v1",
   "nvidia/llama-3.1-nemotron-nano-8b-v1",
   "qwen/qwen2.5-7b-instruct",
-  "mistralai/mistral-7b-instruct-v0.3"
+  "google/gemma-2-9b-it"
 ];
+
+const EXCLUDED_MODEL_PARTS = [
+  "embed", "rerank", "guard", "reward", "parse", "ocr", "retriever",
+  "safety", "kosmos", "deplot", "paligemma", "vila", "neva", "fuyu",
+  "streampetr", "usdcode", "edify", "stable-diffusion", "flux",
+  "whisper", "riva", "canary", "parakeet", "bge", "e5-", "minilm", "clip",
+  "starcoder", "codellama", "codegemma", "sqlcoder", "gliner", "pii",
+  "deepseek-r1", "qwq", "thinking", "reasoner", "405b", "340b", "253b"
+];
+
+async function getActiveNvidiaModels(nvidiaKey) {
+  try {
+    const res = await fetch("https://integrate.api.nvidia.com/v1/models", {
+      headers: { Authorization: `Bearer ${nvidiaKey}` },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const liveIds = (json?.data || [])
+        .map((m) => m.id)
+        .filter((id) => {
+          if (!id) return false;
+          const lower = id.toLowerCase();
+          if (EXCLUDED_MODEL_PARTS.some((bad) => lower.includes(bad))) return false;
+          return (
+            lower.includes("instruct") ||
+            lower.includes("-it") ||
+            lower.includes("nemotron") ||
+            lower.includes("llama-3") ||
+            lower.includes("qwen") ||
+            lower.includes("gemma") ||
+            lower.includes("mistral")
+          );
+        });
+
+      const prioritized = PRIORITY_MODELS.filter((m) => liveIds.includes(m));
+      const others = liveIds.filter((m) => !prioritized.includes(m));
+      const combined = [...prioritized, ...others];
+      if (combined.length > 0) return combined.slice(0, 6);
+    }
+  } catch {
+    // Gunakan fallback daftar statis jika katalog lambat
+  }
+  return PRIORITY_MODELS;
+}
 
 const SYSTEM_PROMPT = `Kamu adalah ADMIN VIRTUAL RESMI Ubebite, brand cemilan toast ubi ungu milik mahasiswa. Kamu berperan penuh layaknya admin bisnis Ubebite yang menguasai dapur produksi, menu, alergen, kapasitas pesanan, negosiasi harga partai besar, pembayaran QRIS Utama, hingga pengiriman. Layani calon pembeli dengan ramah, sigap, santai (gaya Gen Z yang tetap sopan & profesional), jelas, dan solutif.
 
@@ -158,7 +203,7 @@ export default async function handler(req, res) {
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
-            model: "meta/llama-3.1-8b-instruct",
+            model: (await getActiveNvidiaModels(nvidiaKey))[0],
             messages: [{ role: "user", content: "hi" }],
             max_tokens: 5
           }),
@@ -224,7 +269,7 @@ export default async function handler(req, res) {
     let lastStatus = null;
 
     if (nvidiaKey) {
-      for (const modelName of PRIORITY_MODELS) {
+      const activeModels = await getActiveNvidiaModels(nvidiaKey); for (const modelName of activeModels) {
         try {
           const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
             method: "POST",
