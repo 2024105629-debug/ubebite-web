@@ -10,7 +10,8 @@
       "destination": "/public/$1"
     }
   ]
-}{
+
+{
   "name": "ubebite-web",
   "version": "1.0.0",
   "type": "module",
