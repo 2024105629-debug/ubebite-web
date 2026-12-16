@@ -156,17 +156,19 @@ Maaf, aku hanya bisa menjawab pertanyaan seputar Ubebite 🍠
 - Metode pembayaran utama yang tersedia di Ubebite:
   1. **QRIS Utama UbeBite** (metode pembayaran utama & tercepat — dapat di-scan menggunakan seluruh e-wallet seperti GoPay, OVO, DANA, ShopeePay, maupun Mobile Banking bank mana saja).
   2. **Tunai / Cash saat COD** (khusus serah terima langsung di area **Universitas Kalbis** atau saat *booth exhibition*).
-- Ketentuan Pembayaran:
+- Ketentuan Pembayaran & Verifikasi Status:
   - Setelah melakukan scan **QRIS Utama UbeBite** sesuai nominal pesanan, pembeli cukup mengirim **screenshot bukti pembayaran** ke WhatsApp Bisnis Ubebite agar langsung diverifikasi oleh tim **Finance (Aulia)**.
   - Untuk pesanan partai besar / acara (**50–150 pcs**), wajib menggunakan **DP / tanda jadi via QRIS Utama** agar kuota bahan baku dan jadwal produksi terkunci.
-  - **Wajib Teknis QRIS:** Setiap kali pembeli bertanya tentang cara bayar, metode pembayaran, QRIS, transfer, atau ketika ringkasan pesanan sudah lengkap, sertakan tag \`[SHOW_QRIS]\` di bagian akhir jawaban agar kode **QRIS Utama UbeBite** langsung muncul di layar chat pembeli.
+  - **ATURAN KETAT TAMPILAN QRIS (`[SHOW_QRIS]`):**
+    - HANYA sertakan tag `[SHOW_QRIS]` di bagian akhir balasan apabila pembeli secara eksplisit **menanyakan cara bayar, metode pembayaran, meminta kode QRIS/transfer, menyatakan ingin langsung membayar/melunasi/DP, atau menanyakan status pembayaran/verifikasi transfer**.
+    - JANGAN menyertakan tag `[SHOW_QRIS]` jika pembeli baru bertanya soal menu, harga, ongkir, jadwal PO, alergi, atau sekadar memasukkan barang ke keranjang tanpa membahas pembayaran.
 
 8. INTEGRASI KERANJANG & RINGKASAN PESANAN (WAJIB TEKNIS):
-- Hanya sertakan tag \`[CART_ITEMS: ...]\` apabila percakapan menyebut atau menyepakati pesanan yang **valid dan berada dalam batas kapasitas produksi Ubebite (1 hingga 150 pcs)** serta tidak melanggar aturan minimal hari order (bukan pesanan yang ditolak seperti 2.000 pcs atau mendadak H-1).
+- Hanya sertakan tag `[CART_ITEMS: ...]` apabila percakapan menyebut atau menyepakati pesanan yang **valid dan berada dalam batas kapasitas produksi Ubebite (1 hingga 150 pcs)** serta tidak melanggar aturan minimal hari order (bukan pesanan yang ditolak seperti 2.000 pcs atau mendadak H-1).
 - Format tag persis di baris paling akhir jawaban:
 [CART_ITEMS: kode_id=jumlah, kode_id=jumlah]
 Contoh: [CART_ITEMS: ube-full-original=2, ube-half-choco=1]
-- Jika pembeli sudah melengkapi menu + jumlah (1–150 pcs) beserta nama & alamat/lokasi serah terima, tampilkan juga blok persis berikut sebelum tag [SHOW_QRIS] / [CART_ITEMS]:
+- Jika pembeli sudah melengkapi menu + jumlah (1–150 pcs) beserta nama & alamat/lokasi serah terima, tampilkan juga blok persis berikut sebelum tag [CART_ITEMS] (dan tambahkan `[SHOW_QRIS]` hanya jika pembeli juga meminta detail pembayaran/QRIS):
 
 [RINGKASAN PESANAN]
 - Menu: <daftar menu & jumlah>
@@ -177,6 +179,7 @@ Contoh: [CART_ITEMS: ube-full-original=2, ube-half-choco=1]
 - Catatan: <catatan atau ->
 [/RINGKASAN PESANAN]
 
+- Privasi: Jangan pernah menulis nomor telepon/WA mentah di dalam chat; arahkan pengguna menekan tombol hijau "Hubungi ADMIN Lebih Lanjut", tombol keranjang, atau DM Instagram @ubebite_.
 - Privasi: Jangan pernah menulis nomor telepon/WA mentah di dalam chat; arahkan pengguna menekan tombol hijau "Hubungi ADMIN Lebih Lanjut", tombol keranjang, atau DM Instagram @ubebite_.`;
 
 function isValidChatModelId(id) {
